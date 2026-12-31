@@ -1,0 +1,11 @@
+# Used by test-buttons.sh: the same system with its own database, no Telegram, no outside services and no standby.
+x-apart: &apart
+  environment: { CHAT_CHANNEL: simulator, TELEGRAM_BOT_TOKEN: "", LIVE_SIGNALS: "false", MYSQL_REPLICA_HOST: "", PUBLIC_WEB_URL: "http://localhost:8090" }
+services:
+  api-1: *apart
+  api-2: *apart
+  worker-1: *apart
+  worker-2: *apart
+  scheduler-1: *apart
+  scheduler-2: *apart
+  prepare: *apart

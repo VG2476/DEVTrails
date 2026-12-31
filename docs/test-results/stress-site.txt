@@ -1,0 +1,8 @@
+PASS  Laptop: smooth from top to bottom and back     60 frames a second, 95% of frames within 17 ms, longest pause 0 ms, 16000 drops
+PASS  Laptop: no errors                              
+PASS  Slow laptop, 4 times slower: smooth from top to bottom and back 60 frames a second, 95% of frames within 17 ms, longest pause 0 ms, 16000 drops
+PASS  Slow laptop, 4 times slower: no errors         
+PASS  Phone, 4 times slower: smooth from top to bottom and back 60 frames a second, 95% of frames within 17 ms, longest pause 0 ms, 7000 drops
+PASS  Phone, 4 times slower: no errors               
+PASS  20 more visits: memory given back              4.9 MB, then 5.0 MB
+PASS  300 people, 100 at once, load the page         95% within 1080 ms, 171 pages a second, 0 failed

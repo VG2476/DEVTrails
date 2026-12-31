@@ -1,161 +1,119 @@
 /**
- * Axios API client with configuration, interceptors, and base setup
+ * The only place that talks to the backend. It adds the login, refreshes it once when it
+ * expires, and retries reads after a network failure. A request that changes data is never repeated.
  */
-import axios from 'axios';
-import { API_CONFIG, STORAGE_KEYS } from '../utils/constants.js';
+import { recording } from './recorded';
 
-// Determine the correct backend URL
-const getBackendURL = () => {
-  if (typeof window === 'undefined') return API_CONFIG.BASE_URL;
-  
-  const hostname = window.location.hostname;
-  const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
-  
-  // Always use http://localhost:8000 when developing, or the explicit config
-  if (isLocalhost) {
-    return 'http://localhost:8000';
+const BASE = `${import.meta.env.VITE_API_URL || ''}/api/v1`;
+const TIMEOUT_MS = 20000;
+
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
   }
-  
-  // For production, use the configured base URL or infer from current host
-  return API_CONFIG.BASE_URL || `http://${hostname}:8000`;
-};
+}
 
-const backendURL = getBackendURL();
+const listeners = new Set();
+let readOnly = false;
+export const onChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+const changed = () => listeners.forEach((fn) => fn());
+export const isReadOnly = () => readOnly;
+const setReadOnly = (value) => { if (value !== readOnly) { readOnly = value; changed(); } };
 
-console.log('[API_CLIENT] Using backend URL:', backendURL);
-
-// Create axios instance
-const client = axios.create({
-  baseURL: backendURL,
-  timeout: API_CONFIG.TIMEOUT,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
-
-// Request interceptor - add auth token and better logging
-client.interceptors.request.use(
-  (config) => {
-    // Log the request
-    console.log(`[API_REQUEST] ${config.method?.toUpperCase()} ${config.url}`, {
-      baseURL: client.defaults.baseURL,
-      fullURL: `${client.defaults.baseURL}${config.url}`
-    });
-    
-    // The backend endpoints don't require authentication
-    // Supabase auth is handled client-side, not on backend
-    // So we don't need to add token headers for these endpoints
-    
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
+async function send(path, method, body, headers, limit = TIMEOUT_MS) {
+  const options = { method, headers: { ...headers }, signal: AbortSignal.timeout(limit) };
+  if (body !== undefined) { options.body = JSON.stringify(body); options.headers['Content-Type'] = 'application/json'; }
+  try {
+    return await fetch(new URL(BASE + path, window.location.origin), options);
+  } catch {
+    throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
   }
-);
+}
 
-// Response interceptor - handle errors with better logging
-client.interceptors.response.use(
-  (response) => {
-    console.log(`[API_RESPONSE] ${response.config.url}:`, {
-      status: response.status,
-      dataKeys: response.data ? Object.keys(response.data) : 'no data'
-    });
-    return response.data;
-  },
-  (error) => {
-    console.error(`[API_ERROR] ${error.config?.method?.toUpperCase()} ${error.config?.url}:`, {
-      status: error.response?.status,
-      statusText: error.response?.statusText,
-      message: error.message,
-      data: error.response?.data
-    });
-    
-    if (error.response?.status === 401) {
-      // Backend returns 401 - redirect to login
-      console.log('[API_ERROR] Unauthorized - redirecting to login');
-      localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-      window.location.href = '/login';
-    }
-    
-    // 404s are sometimes expected (API might not have that resource yet)
-    if (error.response?.status === 404) {
-      console.warn(`[API_ERROR] 404 Not Found: ${error.config?.url}`);
-      return Promise.reject(error);
-    }
-    
-    // For other errors, return the data or full error
-    return Promise.reject(error.response?.data || error);
-  }
-);
+async function unpack(response) {
+  setReadOnly(response.headers.get('x-read-only') === 'true');
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => null);
+  if (response.ok) return data;
+  const detail = data?.detail;
+  const message = Array.isArray(detail) ? detail.map((d) => d.msg.replace(/^Value error, /, '')).join('. ') : detail;
+  throw new ApiError(message || `The server answered with an error (${response.status}).`, response.status);
+}
 
-// Retry wrapper - skip retries for 404s (fallback handles them)
-const withRetry = async (fn, retries = API_CONFIG.RETRY_ATTEMPTS) => {
-  let lastError;
-  for (let i = 0; i < retries; i++) {
+class Client {
+  constructor(key) { this.key = key; this.refreshing = null; }
+
+  session() { try { return JSON.parse(localStorage.getItem(this.key)); } catch { return null; } }
+  saveSession(s) { localStorage.setItem(this.key, JSON.stringify(s)); changed(); }
+  endSession() { localStorage.removeItem(this.key); changed(); }
+  reset() { this.refreshing = null; }
+
+  headers() { const s = this.session(); return s ? { Authorization: `Bearer ${s.access_token}` } : {}; }
+
+  async request(method, path, body) {
+    if (recording.isOn()) return recording.answer(method, path, body);
+    let response;
     try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      // Don't retry 404s - let fallback logic handle them
-      if (error.response?.status === 404) {
-        throw error;
-      }
-      if (i < retries - 1) {
-        await new Promise((resolve) => setTimeout(resolve, API_CONFIG.RETRY_DELAY * (i + 1)));
-      }
+      response = await send(path, method, body, this.headers());
+    } catch (e) {
+      if (method !== 'GET') throw e;
+      response = await send(path, method, body, this.headers());
     }
+    // 401 means the request was refused before anything happened, so sending it again is safe.
+    if (response.status === 401 && this.session()?.refresh_token) {
+      const renewed = await this.refresh();
+      if (renewed === null) throw new ApiError("The server can't check your login right now. Please try again soon.", 503);
+      if (renewed) response = await send(path, method, body, this.headers());
+    }
+    if (response.status === 401 && this.session()) this.endSession();
+    return unpack(response);
   }
-  throw lastError;
+
+  /** Several requests can fail together; they all wait for the same refresh. False means the login is over, null that nobody could tell. */
+  refresh() {
+    this.refreshing ||= (async () => {
+      const s = this.session();
+      const response = await send('/auth/refresh', 'POST', { refresh_token: s.refresh_token }).catch(() => null);
+      if (!response?.ok) return response?.status === 401 ? false : null;
+      this.saveSession({ ...s, ...(await response.json()) });
+      return true;
+    })().finally(() => { this.refreshing = null; });
+    return this.refreshing;
+  }
+
+  get(path) { return this.request('GET', path); }
+  /** A picture that needs the login, as an address an <img> can use. */
+  async image(path) {
+    if (recording.isOn()) return recording.answer('GET', path);
+    const response = await send(path, 'GET', undefined, this.headers());
+    if (!response.ok) throw new ApiError('The picture could not be loaded.', response.status);
+    return URL.createObjectURL(await response.blob());
+  }
+  post(path, body = {}) { return this.request('POST', path, body); }
+  put(path, body) { return this.request('PUT', path, body); }
+  delete(path) { return this.request('DELETE', path); }
+
+  async login(path, body) { this.saveSession(await unpack(await send(path, 'POST', body))); }
+
+  async logout() {
+    const s = this.session();
+    this.endSession();
+    if (s?.refresh_token) await send('/auth/logout', 'POST', { refresh_token: s.refresh_token }).catch(() => {});
+  }
+}
+
+export const staff = new Client('gk.staff');
+export const worker = new Client('gk.worker');
+export const resetClients = () => { staff.reset(); worker.reset(); recording.stop(); readOnly = false; };
+
+/** Uses the token from a private link instead of a login. */
+export const forLink = (token) => {
+  const request = async (method, path, body) => unpack(await send(path, method, body, { 'X-Share-Token': token }));
+  return { get: (path) => request('GET', path), post: (path, body = {}) => request('POST', path, body) };
 };
 
-const apiClient = {
-  /**
-   * GET request
-   */
-  get: (url, config) => withRetry(() => client.get(url, config)),
-
-  /**
-   * POST request
-   */
-  post: (url, data, config) => withRetry(() => client.post(url, data, config)),
-
-  /**
-   * PUT request
-   */
-  put: (url, data, config) => withRetry(() => client.put(url, data, config)),
-
-  /**
-   * PATCH request
-   */
-  patch: (url, data, config) => withRetry(() => client.patch(url, data, config)),
-
-  /**
-   * DELETE request
-   */
-  delete: (url, config) => withRetry(() => client.delete(url, config)),
-
-  /**
-   * Set authorization token
-   */
-  setToken: (token) => {
-    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
-    client.defaults.headers.Authorization = `Bearer ${token}`;
-  },
-
-  /**
-   * Clear authorization token
-   */
-  clearToken: () => {
-    localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-    delete client.defaults.headers.Authorization;
-  },
-
-  /**
-   * Get current token
-   */
-  getToken: () => {
-    return localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-  },
+export const liveUrl = (ticket) => `${BASE}/live?ticket=${encodeURIComponent(ticket)}`;
+export const isServerUp = async () => {
+  try { return (await send('/health', 'GET', undefined, undefined, 5000)).headers.get('content-type')?.includes('json') ?? false; } catch { return false; }
 };
-
-export default apiClient;

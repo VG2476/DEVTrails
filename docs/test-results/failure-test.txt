@@ -1,0 +1,7 @@
+PASS  A worker is killed during a storm: the other finishes the job  [13 claims, 13 transfers]  9 s
+PASS  Redis is wiped during a storm: MySQL refills the queues  [9 claims, 9 transfers]  7 s
+PASS  Redis is off: pages load, a storm still pays, health warns  [3 claims, 3 transfers]  19 s
+PASS  Main database is off: pages come from the standby, changes are refused  [recovered, then 3 claims, 3 transfers]  16 s
+PASS  One API process is killed: the site keeps answering  [40 of 40 requests answered]  8 s
+PASS  The scheduler in charge is killed: the other takes over  [scheduler-1 replaced]  28 s
+6 of 6 passed

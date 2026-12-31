@@ -1,10 +1,18 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 @import './styles/animations.css';
 
 @import 'tailwindcss/base';
 @import 'tailwindcss/components';
 @import 'tailwindcss/utilities';
+
+/* Anek is one design drawn for every Indian script, so the website and the chat cards share a face. */
+@font-face {
+  font-family: 'Anek Latin';
+  src: url('/fonts/anek-latin.woff2') format('woff2');
+  font-weight: 100 800;
+  font-stretch: 75% 125%;
+  font-display: swap;
+}
 
 /* CSS Custom Properties */
 :root {
@@ -61,6 +69,11 @@
 }
 
 @layer components {
+  /* Let wide tables scroll inside their card instead of stretching the page. */
+  main .grid > * {
+    @apply min-w-0;
+  }
+
   /* Sidebar Styling */
   .sidebar {
     @apply bg-gradient-to-b from-gigkavach-navy to-gigkavach-navy-light;
@@ -78,21 +91,9 @@
 
   /* Card Component */
   .card {
-    @apply bg-white dark:bg-gigkavach-surface rounded-xl shadow-card border border-gray-100 dark:border-gray-800/50 transition-all duration-200;
+    @apply bg-white dark:bg-gigkavach-surface rounded-2xl border border-gray-200/70 dark:border-white/5;
   }
 
-  .card.accent-top {
-    @apply border-t-4;
-  }
-
-  .card.accent-green { @apply border-t-gigkavach-green; }
-  .card.accent-orange { @apply border-t-gigkavach-orange; }
-  .card.accent-amber { @apply border-t-gigkavach-amber; }
-  .card.accent-red { @apply border-t-gigkavach-red; }
-
-  .card:hover {
-    @apply shadow-card-hover dark:shadow-card-hover;
-  }
 
   /* Status Badge */
   .status-badge {
@@ -205,11 +206,11 @@
   }
 
   .filter-chip.inactive {
-    @apply bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700;
+    @apply bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700;
   }
 
   .filter-chip.active {
-    @apply bg-gigkavach-orange text-white shadow-lg;
+    @apply bg-gigkavach-navy text-white dark:bg-gigkavach-go dark:text-gigkavach-ink;
   }
 
   /* Fraud Signal Chip */

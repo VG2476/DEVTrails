@@ -1,165 +1,64 @@
-import { useState, useEffect, useRef } from 'react';
-import { Search, Bell, Moon, Sun, Menu, Settings, LogOut } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useEffect, useRef, useState } from 'react';
+import { Bell, Menu, Moon, Sun } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useLive } from '../../context/live';
+import { useData } from '../../hooks/useData';
+import { setDark, useDark } from '../../hooks/useDark';
+import { at } from '../../utils/format';
+import { Loaded, Simulated } from '../common/ui';
+import { Palette } from './Palette';
 
-export const Header = ({ onMobileMenuToggle }) => {
-  const { user, logout } = useAuth();
-  const [darkMode, setDarkMode] = useState(false);
-  const [showNotifications, setShowNotifications] = useState(false);
-  const [showUserMenu, setShowUserMenu] = useState(false);
-  const notificationRef = useRef(null);
-  const userMenuRef = useRef(null);
+const STATUS = { live: ['bg-green-500 animate-pulse', 'Live'], polling: ['bg-amber-500', 'Refreshing every 15 s'], recorded: ['bg-blue-500', 'Recorded'] };
+const WHERE = { event: '/heatmap', review: '/fraud', appeal: '/fraud?tab=appeals', hold: '/payouts?status=on_hold', system: '/system' };
 
-  // Get user info from auth context
-  const userEmail = user?.email || 'user@example.com';
-  const userName = user?.user_metadata?.full_name || userEmail.split('@')[0] || 'User';
-  const userInitial = userName.charAt(0).toUpperCase();
-
+function useOutside(close) {
+  const ref = useRef(null);
   useEffect(() => {
-    const isDark = document.documentElement.classList.contains('dark');
-    setDarkMode(isDark);
-  }, []);
+    const click = (e) => { if (!ref.current?.contains(e.target)) close(); };
+    document.addEventListener('mousedown', click);
+    return () => document.removeEventListener('mousedown', click);
+  });
+  return ref;
+}
 
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (notificationRef.current && !notificationRef.current.contains(event.target)) {
-        setShowNotifications(false);
-      }
-      if (userMenuRef.current && !userMenuRef.current.contains(event.target)) {
-        setShowUserMenu(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const toggleDarkMode = () => {
-    const newDarkMode = !darkMode;
-    setDarkMode(newDarkMode);
-
-    if (newDarkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('darkMode', 'true');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('darkMode', 'false');
-    }
-  };
-
-  const handleLogout = async () => {
-    await logout();
-    window.location.href = '/login';
-  };
-
+function Notifications() {
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(() => localStorage.getItem('gk.seen') || '');
+  const list = useData('/notifications', { on: ['claims', 'payouts'] });
+  const ref = useOutside(() => setOpen(false));
+  const go = useNavigate();
+  const newest = list.data?.[0]?.at || '';
+  const toggle = () => { setOpen(!open); setSeen(newest); localStorage.setItem('gk.seen', newest); };
   return (
-    <header className="sticky top-0 z-30 bg-white dark:bg-gigkavach-surface border-b border-gray-200 dark:border-gray-700 shadow-sm">
-      <div className="flex items-center justify-between px-6 py-4 gap-4">
-        {/* Left: Mobile Menu + Search */}
-        <div className="flex items-center gap-4 flex-1">
-          <button
-            onClick={onMobileMenuToggle}
-            className="lg:hidden p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors text-gray-700 dark:text-gray-300"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+    <div className="relative" ref={ref}>
+      <button type="button" onClick={toggle} aria-label={newest > seen ? 'Notifications, new' : 'Notifications'} className="relative p-2 rounded-lg"><Bell className="w-5 h-5" />{newest > seen && <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />}</button>
+      {open && <div className="absolute right-0 mt-2 w-80 max-w-[90vw] text-gray-900 dark:text-gray-100 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl overflow-hidden">
+        <p className="p-4 border-b border-gray-200 dark:border-gray-700 font-semibold">Notifications</p>
+        <div className="max-h-80 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700"><Loaded from={list} empty="Nothing new">{(d) => d.map((n, i) => (
+          <button key={i} type="button" onClick={() => { setOpen(false); go(WHERE[n.kind]); }} className="block w-full text-left p-3 hover:bg-gray-50 dark:hover:bg-gray-700"><span className="block text-sm">{n.text}</span><span className="flex gap-2 items-center mt-1 text-xs text-gray-500 dark:text-gray-400">{at(n.at)}<Simulated when={n.simulated} /></span></button>))}</Loaded></div>
+      </div>}
+    </div>
+  );
+}
 
-          <div className="relative max-w-md w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search workers, payouts..."
-              className="w-full pl-10 pr-4 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-gigkavach-orange focus:border-transparent transition-all"
-            />
-          </div>
+export function Header({ menu, onMenu, onFold, onTour }) {
+  const dark = useDark();
+  const [over, setOver] = useState(false); // once the page slides under it, the bar needs a background
+  useEffect(() => { const look = () => setOver(window.scrollY > 12); look(); window.addEventListener('scroll', look, { passive: true }); return () => window.removeEventListener('scroll', look); }, []);
+  const [dot, label] = STATUS[useLive().status];
+  return (
+    <header className="app-top" data-over={over || undefined}>
+      <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 gap-3">
+        <div className="flex items-center gap-3 flex-1">
+          <button type="button" onClick={onMenu} aria-label="Open menu" aria-expanded={menu} className="lg:hidden p-2 rounded-lg"><Menu className="w-5 h-5" /></button>
+          <Palette onFold={onFold} onTour={onTour} />
         </div>
-
-        {/* Right: DCI Monitor + Dark Mode + Notifications + User */}
-        <div className="flex items-center gap-4">
-          {/* DCI Monitor Indicator */}
-          <div className="hidden sm:flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-            <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-            <span>Live · DCI Active</span>
-          </div>
-
-          {/* Dark Mode Toggle */}
-          <button
-            onClick={toggleDarkMode}
-            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors text-gray-700 dark:text-gray-300"
-            title="Toggle dark mode"
-          >
-            {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-          </button>
-
-          {/* Notifications */}
-          <div className="relative" ref={notificationRef}>
-            <button
-              onClick={() => setShowNotifications(!showNotifications)}
-              className="relative p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors text-gray-700 dark:text-gray-300"
-              title="Notifications"
-            >
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-            </button>
-
-            {showNotifications && (
-              <div className="absolute right-0 mt-2 w-96 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl overflow-hidden z-50">
-                <div className="p-4 border-b dark:border-gray-700 font-semibold text-gray-900 dark:text-white">
-                  Notifications
-                </div>
-                <div className="max-h-64 overflow-y-auto">
-                  <div className="p-4 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer border-b dark:border-gray-700">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">High Risk Alert</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">2 workers flagged · Just now</p>
-                  </div>
-                  <div className="p-4 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer border-b dark:border-gray-700">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">Payout Processed</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">₹1,23,456 disbursed · 5m ago</p>
-                  </div>
-                  <div className="p-4 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">DCI Critical</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Koramangala DCI over 75 · 12m ago</p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* User Menu */}
-          <div className="relative" ref={userMenuRef}>
-            <button
-              onClick={() => setShowUserMenu(!showUserMenu)}
-              className="flex items-center gap-2 p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
-            >
-              <div className="w-8 h-8 rounded-full bg-gigkavach-orange flex items-center justify-center text-white font-bold text-sm">
-                {userInitial}
-              </div>
-            </button>
-
-            {showUserMenu && (
-              <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-2xl overflow-hidden z-50">
-                <div className="p-4 border-b dark:border-gray-700">
-                  <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{userName}</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{userEmail}</p>
-                </div>
-                <div className="py-2">
-                  <button className="w-full flex items-center gap-3 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">
-                    <Settings className="w-4 h-4" />
-                    Settings
-                  </button>
-                  <button 
-                    onClick={handleLogout}
-                    className="w-full flex items-center gap-3 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    Logout
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+        <div className="flex items-center gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 text-sm font-medium"><span className={`w-2 h-2 rounded-full ${dot}`} /><span className="hidden sm:inline">{label}</span></div>
+          <button type="button" onClick={() => setDark(!dark)} aria-label={dark ? 'Use light colours' : 'Use dark colours'} className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800">{dark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}</button>
+          <Notifications />
         </div>
       </div>
     </header>
   );
-};
+}

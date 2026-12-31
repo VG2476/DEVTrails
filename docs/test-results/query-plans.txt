@@ -1,0 +1,27 @@
+q: Latest payouts, page 1
+EXPLAIN: -> Limit: 20 row(s)  (cost=29.2 rows=20) (actual time=0.482..0.483 rows=20 loops=1)
+    -> Sort: p.created_at DESC, p.id, limit input to 20 row(s) per chunk  (cost=29.2 rows=280) (actual time=0.481..0.482 rows=20 loops=1)
+        -> Filter: (p.`status` = 'paid')  (cost=29.2 rows=280) (actual time=0.0453..0.0907 rows=280 loops=1)
+            -> Table scan on p  (cost=29.2 rows=280) (actual time=0.0405..0.071 rows=280 loops=1)
+
+q: Latest score for one area
+EXPLAIN: -> Limit: 1 row(s)  (cost=0.0656 rows=0.988) (actual time=0.56..0.56 rows=1 loops=1)
+    -> Filter: (dci_logs.pincode = '560034')  (cost=0.0656 rows=0.988) (actual time=0.56..0.56 rows=1 loops=1)
+        -> Index scan on dci_logs using PRIMARY (reverse)  (cost=0.0656 rows=19) (actual time=0.0163..0.0163 rows=1 loops=1)
+
+q: Workers in an area with cover now
+EXPLAIN: -> Nested loop inner join  (cost=56.4 rows=1.89) (actual time=0.04..0.242 rows=17 loops=1)
+    -> Nested loop inner join  (cost=55.7 rows=1.89) (actual time=0.0363..0.218 rows=17 loops=1)
+        -> Filter: (wp.pincode = '560034')  (cost=2.04 rows=17) (actual time=0.00613..0.00912 rows=17 loops=1)
+            -> Covering index lookup on wp using ix_wp_pincode (pincode='560034')  (cost=2.04 rows=17) (actual time=0.00546..0.007 rows=17 loops=1)
+        -> Filter: ((p.`status` = 'active') and (<cache>(utc_timestamp()) between p.covers_from and p.covers_until))  (cost=2.26 rows=0.111) (actual time=0.0116..0.0118 rows=1 loops=17)
+            -> Index lookup on p using uq_policy_week (worker_id=wp.worker_id)  (cost=2.26 rows=9.02) (actual time=0.0105..0.0111 rows=9 loops=17)
+    -> Single-row covering index lookup on w using PRIMARY (id=wp.worker_id)  (cost=0.303 rows=1) (actual time=0.00125..0.00127 rows=1 loops=17)
+
+q: Payouts due for another try
+EXPLAIN: -> Filter: (payouts.next_attempt_at <= <cache>(utc_timestamp()))  (cost=0.283 rows=0.333) (actual time=0.00258..0.00258 rows=0 loops=1)
+    -> Index lookup on payouts using ix_payout_status (status='retrying'), with index condition: (payouts.`status` = 'retrying')  (cost=0.283 rows=1) (actual time=0.00246..0.00246 rows=0 loops=1)
+
+q: Location history of one worker
+EXPLAIN: -> Index range scan on telemetry_pings using ix_ping_worker_time over (worker_id = 'x' AND '2026-12-30 06:57:32.000' < created_at), with index condition: ((telemetry_pings.worker_id = 'x') and (telemetry_pings.created_at > <cache>((utc_timestamp() - interval 2 hour))))  (cost=0.71 rows=1) (actual time=0.00262..0.00262 rows=0 loops=1)
+

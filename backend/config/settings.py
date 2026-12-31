@@ -1,107 +1,58 @@
-"""
-config/settings.py — GigKavach Configuration
-─────────────────────────────────────────────
-Loads all environment variables from .env and exposes them as typed
-settings throughout the application.
-
-Usage anywhere in the codebase:
-    from config.settings import settings
-    print(settings.SUPABASE_URL)
-"""
-
-from pydantic_settings import BaseSettings, SettingsConfigDict
+"""All configuration comes from environment variables (see .env.example)."""
 from functools import lru_cache
-from pathlib import Path
 
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-ENV_FILE_PATH = PROJECT_ROOT / ".env"
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """
-    Pydantic Settings model — reads from environment / .env file automatically.
-    All values here correspond to keys in .env.example.
-    """
+    model_config = SettingsConfigDict(env_ignore_empty=True, extra="ignore")
 
-    # ── Model config: tells Pydantic to read from .env file ──────────
-    model_config = SettingsConfigDict(
-        env_file=str(ENV_FILE_PATH),  # Load from project-root .env reliably
-        env_file_encoding="utf-8",
-        case_sensitive=True,       # env var names are case-sensitive
-        extra="ignore",            # Silently ignore unknown env vars
-    )
+    APP_ENV: str = "local"  # local | test | public
+    APP_SECRET: str = ""
 
-    # ── App ──────────────────────────────────────────────────────────
-    APP_ENV: str = "development"
-    APP_SECRET_KEY: str = "change-me-in-production"
-    
-    # ── Frontend URLs (for CORS) ──────────────────────────────────────
-    FRONTEND_LOCAL_URL: str = "http://localhost:5173"
-    FRONTEND_PRODUCTION_URL: str = "https://gigkavach-delta.vercel.app"  # Set in .env when deployed (e.g., https://app.vercel.app)
+    MYSQL_HOST: str = "mysql"
+    MYSQL_PORT_INTERNAL: int = 3306
+    MYSQL_USER: str = "gigkavach"
+    MYSQL_PASSWORD: str = ""
+    MYSQL_DATABASE: str = "gigkavach"
+    MYSQL_REPLICA_HOST: str = ""  # blank = no standby copy
+    DB_POOL_SIZE: int = 10
 
-    # ── Supabase ──────────────────────────────────────────────────────
-    SUPABASE_URL: str = ""
-    SUPABASE_ANON_KEY: str = ""
-    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    REDIS_HOST: str = "redis"
+    REDIS_PORT_INTERNAL: int = 6379
+    REDIS_PASSWORD: str = ""
+    REDIS_DB: int = 0
 
-    # ── Cache ────────────────────────────────────────────────────────────────
-    REDIS_URL: str = "redis://localhost:6379/0"
+    ADMIN_EMAIL: str = "admin@gigkavach.local"
+    ADMIN_PASSWORD: str = ""
+    DEMO_EMAIL: str = "demo@gigkavach.local"
+    DEMO_PASSWORD: str = ""
 
-    # ── WhatsApp Bot ────────────────────────────────────
-    BOT_API_URL: str = ""  # Set to http://localhost:3001 or http://13.51.165.52:3001
+    PUBLIC_WEB_URL: str = "http://localhost:8080"
+    ALLOWED_ORIGINS: str = "http://localhost:8080,http://localhost:3000"
 
-    # ── Razorpay ─────────────────────────────────────────────────────
+    CHAT_CHANNEL: str = "simulator"  # simulator | telegram
+    TELEGRAM_BOT_TOKEN: str = ""
+    PAYMENT_GATEWAY: str = "mock"  # mock | razorpay
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_ACCOUNT_NUMBER: str = ""
+    WEBHOOK_SECRET: str = ""
 
-    # ── Weather APIs ─────────────────────────────────────────────────
+    LIVE_SIGNALS: bool = True  # False = never call outside services
     TOMORROW_IO_API_KEY: str = ""
-
-    # ── AQI APIs ─────────────────────────────────────────────────────
     AQICN_API_TOKEN: str = ""
-    OPENAQ_API_KEY: str = ""
 
-    # ── Geocoding ────────────────────────────────────────────────────
-    MAPPLS_API_KEY: str = ""
-
-    # ── DCI Engine Config ────────────────────────────────────────────
-    DCI_POLL_INTERVAL_SECONDS: int = 300       # 5 minutes between DCI recalculations
-    DCI_TRIGGER_THRESHOLD: int = 65            # DCI >= 65 → payout evaluation starts
-    DCI_CATASTROPHIC_THRESHOLD: int = 85       # DCI >= 85 → catastrophic, no login needed
-    DCI_CACHE_TTL_SECONDS: int = 1800          # 30 min cache → SLA breach if exceeded
-
-    # ── Fraud Detection Config ────────────────────────────────────────
-    FRAUD_SOFT_FLAG_SIGNALS: int = 3           # Tier 1: 50% payout + 48hr re-verify
-    FRAUD_HARD_BLOCK_SIGNALS: int = 5          # Tier 2: full block
-    FRAUD_CONTAMINATION_RATE: float = 0.05     # Isolation Forest param (5% assumed fraud)
-
-    # ── Payout Config ─────────────────────────────────────────────────
-    COVERAGE_DELAY_HOURS: int = 24             # New workers wait 24hrs before coverage
-    MAX_UPI_RETRY_ATTEMPTS: int = 3            # Razorpay retry attempts before escrow
-    UPI_RETRY_INTERVAL_MINUTES: int = 40       # Minutes between UPI retries
-    ESCROW_WINDOW_HOURS: int = 48              # Worker correction window before lapse
-
-    # ── Premium Tiers (in INR) ────────────────────────────────────────
-    # Fixed weekly premiums — workers choose at onboarding, cannot change mid-week
-    SHIELD_BASIC_PREMIUM: int = 69             # 40% of daily earnings covered
-    SHIELD_PLUS_PREMIUM: int = 89              # 50% of daily earnings covered
-    SHIELD_PRO_PREMIUM: int = 99               # 70% of daily earnings covered
-
-    SHIELD_BASIC_COVERAGE_PCT: float = 0.40
-    SHIELD_PLUS_COVERAGE_PCT: float = 0.50
-    SHIELD_PRO_COVERAGE_PCT: float = 0.70
+    @model_validator(mode="after")
+    def _secure(self):
+        if self.APP_ENV != "test" and len(self.APP_SECRET) < 32:
+            raise ValueError("APP_SECRET must be at least 32 characters; run scripts/setup.sh")
+        if self.APP_ENV == "public" and self.PAYMENT_GATEWAY != "mock":
+            raise ValueError("The public demo must use the mock payment gateway")
+        return self
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
-    """
-    Returns a cached singleton of the Settings object.
-    Using lru_cache means .env is read exactly once at startup,
-    not on every settings access.
-    """
     return Settings()
-
-
-# Convenience — import this directly throughout the codebase
-settings = get_settings()

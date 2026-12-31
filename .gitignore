@@ -53,8 +53,8 @@ backend/*.egg
 # Frontend (Node.js)
 # ═════════════════════════════════════════════════════════════════════
 frontend/node_modules/
-frontend/dist/
-frontend/dist-ssr/
+
+
 frontend/coverage/
 frontend/.turbo/
 frontend/npm-debug.log*
@@ -222,3 +222,5 @@ whatsapp-bot/.wwebjs_cache/
 nohup.out
 *.log
 whatsapp-bot/node_modules/
+
+backups/

@@ -1,0 +1,20 @@
+#cloud-config
+# First start of the Azure server: installs Docker, and switches the server off every night at 11:30 PM Indian time.
+package_update: true
+packages: [docker.io, docker-compose-v2, docker-buildx, rsync]
+write_files:
+  - path: /usr/local/bin/switch-off
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      # Shutting down from inside would still be charged. Asking Azure to deallocate ends the charge.
+      set -eu
+      ask() { curl -sf -H Metadata:true "http://169.254.169.254/metadata/$1"; }
+      id=$(ask "instance/compute/resourceId?api-version=2021-02-01&format=text")
+      token=$(ask "identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/" | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+      printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sSf -K - -X POST -d '' "https://management.azure.com$id/deallocate?api-version=2024-07-01"
+  - path: /etc/cron.d/switch-off
+    content: |
+      0,10,20 18 * * * root /usr/local/bin/switch-off 2>&1 | logger -t switch-off
+runcmd:
+  - usermod -aG docker azureuser

@@ -1,0 +1,10 @@
+.st-foil-space { perspective: 1000px; padding: 24px; touch-action: pan-y; }
+.st-foil { --mx: .35; --my: .3; position: relative; aspect-ratio: 1.55; display: flex; flex-direction: column; justify-content: space-between; padding: 7%; border-radius: 22px; overflow: hidden; color: #f3f8fb; background: linear-gradient(140deg, #0a1f38, #0f4a52); box-shadow: 0 26px 60px rgb(12 37 64 / .38); transform: rotateY(calc((var(--mx) - .5) * 26deg)) rotateX(calc((.5 - var(--my)) * 20deg)); transition: transform .25s ease-out; }
+.st-foil > div:not([class*='sheen'], [class*='lines']) { position: relative; }
+/* The foil: a rainbow that slides with the pointer, showing only where light would land. */
+.st-foil-sheen { position: absolute; inset: 0; mix-blend-mode: hard-light; opacity: .82; background: radial-gradient(circle at calc(var(--mx) * 100%) calc(var(--my) * 100%), #ffffffb0, #fff0 34%), linear-gradient(calc(105deg + var(--mx) * 40deg), #0d6b57, #2ee6a6, #39b6ff, #8f7bff, #ff83b9, #ffc777, #2ee6a6, #2a8fd0, #0d6b57); background-size: 100% 100%, 320% 320%; background-position: 0 0, calc(var(--mx) * 100%) calc(var(--my) * 100%); mask-image: radial-gradient(circle at calc(100% - var(--mx) * 60%) calc(20% + var(--my) * 60%), #000, #0000 88%); }
+.st-foil[data-plan='Basic'] .st-foil-sheen { opacity: .34; } .st-foil[data-plan='Plus'] .st-foil-sheen { opacity: .54; }
+.st-foil-lines { position: absolute; inset: 0; opacity: .3; background: repeating-radial-gradient(ellipse 42% 60% at 82% 44%, #0000 0 9px, #d6fff0 9px 10px); }
+.st-foil-top { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.3rem; } .st-foil-top svg { height: 1.9rem; }
+.st-foil-name { display: block; font-size: clamp(1.5rem, 2.7vw, 2.3rem); font-weight: 700; font-stretch: 110%; line-height: 1.1; }
+.st-foil-pct { display: flex; align-items: baseline; gap: .7rem; } .st-foil-pct strong { font-size: clamp(2.6rem, 5vw, 4.4rem); font-stretch: 88%; line-height: .9; }

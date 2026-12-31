@@ -1,0 +1,10 @@
+Sign-ups finished          60 of 60 in 39 s, 40 at once
+Reply time                 half within 1634 ms, 95% within 3095 ms, over 757 messages
+Storm for everyone         60 of 60 paid and told in 14 s
+Calls to Telegram          2624, told to wait 6 times, 26 made to fail
+PASS  Nobody's sign-up crashed or stalled
+PASS  Double taps on Pay charged once
+PASS  Everyone covered was paid once
+PASS  One receipt each
+PASS  One claim timeline each, ending at Paid
+PASS  No message lost or sent as SMS instead

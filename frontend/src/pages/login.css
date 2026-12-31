@@ -1,0 +1,45 @@
+.lg { position: relative; min-height: 100vh; min-height: 100svh; display: grid; grid-template-columns: 60fr 40fr; overflow: hidden; color: #f3f8fb; background: linear-gradient(#0a1a30, #24425f); font-family: 'Anek Latin', sans-serif; }
+.lg :is(h1, h2, p, label, strong) { color: inherit; font-family: inherit; }
+.lg :is(a, button, input):focus-visible { outline: 3px solid #d9731a; outline-offset: 3px; }
+.lg-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* The rider stands inside the shield that the rain draws: same centre, 30% across, as in scene.js. */
+.lg-rider { position: absolute; left: 30%; top: 50%; height: 36vh; transform: translate(-50%, -46%); pointer-events: none; }
+.lg-logo { position: absolute; z-index: 2; left: 40px; top: 30px; display: flex; align-items: center; gap: .55rem; font-size: 1.4rem; font-weight: 700; }
+.lg-logo { transition: color .5s; } .lg[data-mood="clear"] .lg-logo { color: #0c2540; }
+.lg-logo svg { height: 1.8rem; }
+
+.lg-desk { position: relative; grid-column: 2; display: grid; align-content: center; padding: 40px clamp(28px, 4vw, 72px); color: #0c2540; background: #eef5f7; }
+/* The panel stays light in dark mode, so its words must stay dark there too. */
+.lg .lg-desk :is(h1, p) { color: #0c2540; }
+.lg-desk > * { width: 100%; max-width: 27rem; }
+.lg h1 { font-size: clamp(2.8rem, 4.6vw, 4.2rem); font-weight: 780; font-stretch: 112%; line-height: .95; letter-spacing: -.015em; }
+.lg-for { margin-top: .8rem; font-size: 1.15rem; line-height: 1.4; }
+.lg .lg-desk .lg-for { color: #3b5670; }
+.lg-form { display: grid; gap: 1.1rem; margin-top: 1.8rem; }
+.lg-form label { display: block; margin-bottom: .35rem; font-weight: 650; font-size: 1.05rem; }
+.lg .lg-form input { width: 100%; height: 54px; padding: 0 16px; border: 2px solid #0c254040; border-radius: 10px; color: #0c2540; background: #fff; font-size: 1.1rem; }
+.lg .lg-form input:focus { outline: none; border-color: #0e8f66; box-shadow: 0 0 0 4px #0e8f6630; }
+.lg-secret { position: relative; }
+.lg .lg-form .lg-secret input { padding-right: 78px; }
+.lg-secret button { position: absolute; right: 7px; top: 7px; height: 40px; padding: 0 14px; border-radius: 7px; font-weight: 650; color: #0b6e4f; }
+.lg-secret button:hover { background: #dff1ea; }
+.lg-caps { margin-top: .4rem; font-size: 1rem; }
+.lg-go { height: 56px; border-radius: 11px; font-size: 1.2rem; font-weight: 750; color: #04231a; background: #16be85; }
+.lg-go:hover { background: #3ad6a0; } .lg-go:disabled { cursor: progress; background: #8fdcc0; }
+.lg-note { margin-top: 1.4rem; padding: .85rem 1rem; border-radius: 10px; font-size: 1.05rem; line-height: 1.35; background: #fdeedd; }
+.lg-wrong { background: #fbe0d6; }
+.lg-more { margin-top: 1.9rem; padding-top: 1.3rem; border-top: 2px solid #0c25401f; display: grid; gap: .5rem; justify-items: start; font-size: 1.05rem; }
+.lg-more button, .lg-more a { font-weight: 650; color: #0b6e4f; text-decoration: underline; text-underline-offset: 4px; text-align: left; }
+.lg-more button:hover, .lg-more a:hover { color: #0c2540; }
+
+/* On a phone the shield sits on top, where scene.js draws it for narrow screens, and the form comes up from below. */
+@media (max-width: 899px) {
+  .lg { grid-template-columns: 1fr; grid-template-rows: 34vh auto; }
+  .lg-canvas { height: 100vh; height: 100svh; }
+  .lg-rider { left: 50%; top: 27vh; height: 13vh; transform: translate(-50%, -62%); }
+  .lg-logo { left: 20px; top: 16px; font-size: 1.2rem; } .lg-logo svg { height: 1.5rem; }
+  .lg-desk { grid-column: 1; grid-row: 2; align-content: start; justify-items: center; padding: 24px 22px 28px; border-radius: 22px 22px 0 0; }
+  .lg h1 { font-size: 2.5rem; } .lg-for { margin-top: .4rem; font-size: 1.05rem; }
+  .lg-form { margin-top: 1rem; gap: .8rem; } .lg .lg-form input { height: 50px; } .lg-secret button { top: 5px; } .lg-more { margin-top: 1.3rem; }
+}

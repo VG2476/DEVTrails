@@ -1,0 +1,9 @@
+Area scores (cached), 95th percentile           18 ms  target 50 ms     1857 requests/s, 10 users, 0 failed
+Dashboard, 95th percentile                      47 ms  target 300 ms     1452 requests/s, 20 users, 0 failed
+Worker list, 95th percentile                    56 ms  target 300 ms      520 requests/s, 20 users, 0 failed
+Chat reply delivered, 95th percentile          206 ms  target 1000 ms
+Fraud check per claim, 95th percentile           3 ms  target 100 ms
+Payouts with 1 worker process                14061 a minute  target 500   (1,000 in 4.3 s, 0 unpaid)
+Payouts with 2 worker processes              24406 a minute  target 500   (1,000 in 2.5 s, 0 unpaid)
+Payouts with 4 worker processes              34230 a minute  target 500   (1,000 in 1.8 s, 0 unpaid)
+Demo data loaded

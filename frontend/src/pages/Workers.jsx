@@ -1,446 +1,78 @@
-import { useState, useMemo, useEffect } from 'react';
-import { Search, Eye, Shield, SlidersHorizontal } from 'lucide-react';
-import { formatPhoneNumber, getInitials } from '../utils/formatters';
-import { workerAPI } from '../api/workers';
-import { WorkerModal } from '../components/workers/WorkerModal';
-/*
-const [selectedWorker, setSelectedWorker] = useState(null);
-const [isPopupOpen, setIsPopupOpen] = useState(false);
-const [isModalOpen, setIsModalOpen] = useState(false);
-const [selectedWorkerId, setSelectedWorkerId] = useState(null);
-*/
+import { useCallback, useEffect, useState } from 'react';
+import { Search } from 'lucide-react';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
+import { staff } from '../api/client';
+import { DragBoard } from '../components/common/DragBoard';
+import { Foil } from '../components/common/Foil';
+import { BoardList } from '../components/common/BoardList';
+import { ClaimList, EarningsBars } from '../components/common/records';
+import { Badge, Button, Card, Cell, Drawer, Facts, Input, Loaded, PageTitle, Pager, Select, Table, ViewSwitch } from '../components/common/ui';
+import { useToast } from '../context/live';
+import { useAction, useData, useLastPage } from '../hooks/useData';
+import { useView } from '../hooks/useView';
+import { date, initials, number, LANGUAGES, PLANS, rupees, SHIFTS, titled } from '../utils/format';
 
-/*const handleWorkerClick = (worker) => {
-  setSelectedWorker(worker);
-  setIsPopupOpen(true);
-};*/
-// Worker Profile Drawer Component
+const STEP = { x: 276, y: 188 };
+const statusName = (w) => (w.status === 'held' ? 'On hold' : titled(w.status));
 
+/** Everyone on this page as a card. Drag in any direction; the board has no edges. */
+const People = ({ items, onOpen }) => (
+  <div className="people"><DragBoard items={items} id={(w) => w.id} columns={5} step={STEP} label="Workers. Drag, or use the arrow keys, to move the board">{(w, copy) => (
+    <button type="button" className="person" data-plan={w.plan || undefined} tabIndex={copy ? -1 : undefined} onClick={() => onOpen(w.id)}>
+      <span><strong>{w.name}</strong><span>{w.area}, {w.city}</span></span>
+      <span className="person-foot"><span>{w.plan ? PLANS[w.plan] : 'No cover'}<br />{w.status === 'active' ? `Trust ${Math.round(w.gig_score)}` : statusName(w)}</span><b>{rupees(w.total_paid)}<span className="block font-normal">paid</span></b></span>
+    </button>)}</DragBoard></div>
+);
 
-
-const PLAN_OPTIONS = [
-  {
-    value: 'all',
-    label: 'All',
-    sub: 'plans',
-    idle: 'text-gray-600 dark:text-gray-400 hover:bg-white/80 dark:hover:bg-gray-700/60 hover:text-gray-900 dark:hover:text-white',
-    active: 'bg-gradient-to-b from-gigkavach-orange to-orange-600 text-white shadow-md shadow-orange-500/25 ring-1 ring-orange-400/40',
-    dot: 'bg-gray-400 dark:bg-gray-500',
-  },
-  {
-    value: 'Shield Basic',
-    label: 'Basic',
-    sub: 'Shield',
-    idle: 'text-gray-600 dark:text-gray-400 hover:bg-white/80 dark:hover:bg-gray-700/60 hover:text-blue-700 dark:hover:text-blue-300',
-    active: 'bg-gradient-to-b from-blue-500 to-blue-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-blue-400/40',
-    dot: 'bg-blue-500',
-  },
-  {
-    value: 'Shield Plus',
-    label: 'Plus',
-    sub: 'Shield',
-    idle: 'text-gray-600 dark:text-gray-400 hover:bg-white/80 dark:hover:bg-gray-700/60 hover:text-purple-700 dark:hover:text-purple-300',
-    active: 'bg-gradient-to-b from-purple-500 to-purple-600 text-white shadow-md shadow-purple-500/25 ring-1 ring-purple-400/40',
-    dot: 'bg-purple-500',
-  },
-  {
-    value: 'Shield Pro',
-    label: 'Pro',
-    sub: 'Shield',
-    idle: 'text-gray-600 dark:text-gray-400 hover:bg-white/80 dark:hover:bg-gray-700/60 hover:text-amber-800 dark:hover:text-amber-300',
-    active: 'bg-gradient-to-b from-amber-500 to-amber-600 text-white shadow-md shadow-amber-500/25 ring-1 ring-amber-400/40',
-    dot: 'bg-amber-500',
-  },
-];
-
-function normalizeWorkerPlan(plan) {
-  if (!plan) return '';
-  const p = String(plan).toLowerCase();
-  if (p.includes('basic')) return 'Shield Basic';
-  if (p.includes('plus')) return 'Shield Plus';
-  if (p.includes('pro')) return 'Shield Pro';
-  return String(plan);
+function WorkerDetail({ id, onClose, onChanged }) {
+  const worker = useData(`/workers/${id}`, { on: ['claims', 'payouts'] });
+  const user = useOutletContext();
+  const [busy, run] = useAction(useToast());
+  return (
+    <Drawer title={worker.data?.name || 'Worker'} onClose={onClose}><Loaded from={worker}>{(w) => (
+      <div className="space-y-6">
+        <div className="-m-5 -mt-7"><Foil plan={w.policy ? PLANS[w.policy.plan].split(' ')[1] : 'Basic'} name={w.name} title={w.policy ? w.policy.name : 'No cover this week'} pct={w.policy?.coverage_pct ?? 0} /></div>
+        {w.status !== 'active' && <div className="alert-banner warning p-3 rounded-lg text-sm flex justify-between items-center gap-3"><span>This account is {w.status === 'held' ? 'on hold for a sign-up check' : w.status}.</span>{user.role === 'admin' && <Button small busy={busy} onClick={async () => { if (await run('release', () => staff.post(`/workers/${id}/release`), 'Account released')) { worker.reload(); onChanged(); } }}>Release</Button>}</div>}
+        <Facts rows={[['Phone', w.phone], ['UPI ID', w.upi], ['Platform', titled(w.platform)], ['Shift', SHIFTS[w.shift]], ['Language', LANGUAGES[w.language]], ['Areas', w.areas.map((a) => `${a.area} (${a.pincode})`).join(', ')], ['Joined', date(w.joined)], ['Trust score', `${w.gig_score} of 100`], ['Usual daily earnings', rupees(w.baseline)], ['Total paid', `${rupees(w.total_paid)} over ${w.claims} claims`],
+          ['Cover', w.policy ? `${w.policy.name}, ${w.policy.started ? `until ${date(w.policy.covers_until)}` : `starts ${date(w.policy.covers_from)}`}` : 'None']]} />
+        <div><h3 className="text-sm mb-2">Earnings, last 7 days</h3><EarningsBars data={w.earnings} /></div>
+        <div><h3 className="text-sm mb-2">This week&apos;s prices</h3><BoardList name="prices" label="Prices" items={w.quotes} id={(q) => q.plan} head={['Plan', 'Covers', 'Usual', 'Discount', 'Price']} card={(q) => ({ title: q.name, sub: `Covers ${q.coverage_pct}%`, foot: `Usual ${rupees(q.base_price)}, ${q.discount_pct}% off`, value: rupees(q.price), tone: q.plan })} row={(q) => <tr key={q.plan}><Cell>{q.name}</Cell><Cell>{q.coverage_pct}%</Cell><Cell>{rupees(q.base_price)}</Cell><Cell>{q.discount_pct}%</Cell><Cell className="font-semibold">{rupees(q.price)}</Cell></tr>} /></div>
+        <div><h3 className="text-sm mb-2">Claims</h3><ClaimList claims={w.history} /></div>
+      </div>)}</Loaded></Drawer>
+  );
 }
 
-export const Workers = () => {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterStatus, setFilterStatus] = useState('all');
-  const [filterPlan, setFilterPlan] = useState('all');
-  const handleRowClick = (worker) => {
-  setSelectedWorkerId(worker.id);
-  setIsModalOpen(true);
-};
-
-  // Modal state
-const [selectedWorkerId, setSelectedWorkerId] = useState(null);
-const [isModalOpen, setIsModalOpen] = useState(false);
- // const [selectedWorker, setSelectedWorker] = useState(null);
-  //const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-
-  const [workers, setWorkers] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  // ✅ pagination state (MUST be at top)
-  const [currentPage, setCurrentPage] = useState(1);
-  const ITEMS_PER_PAGE = 5;
-
-  // ✅ FETCH ONCE
-  const fetchWorkers = async () => {
-    setLoading(true);
-    try {
-      console.log('[WORKERS] Fetching from API...');
-      const response = await workerAPI.getAll();
-      
-      console.log('[WORKERS] API Response:', response);
-      
-      // Handle both direct array response and wrapped response
-      const workersData = Array.isArray(response) ? response : (response.data || []);
-      
-      if (!Array.isArray(workersData)) {
-        console.error('[WORKERS] Invalid response format:', response);
-        setWorkers([]);
-        return;
-      }
-
-      const formatted = workersData.map((w) => ({
-        id: w.id,
-        name: w.name || 'Unknown',
-        phone: w.phone || '',
-        upi: w.upi_id || 'N/A',
-        zone: w.zone || 'N/A',
-        status: w.status || 'inactive',
-        plan: w.plan || 'Shield Basic',
-        premium:
-          w.plan === 'basic' || !w.plan
-            ? 69
-            : w.plan === 'plus'
-            ? 89
-            : w.plan === 'pro'
-            ? 99
-            : 69,
-        coverage: w.coverage || 0,
-        coverageWindow: 'Flexible',
-        last7DaysEarnings: [500, 700, 600, 800, 650, 720, 900],
-        dciHistory: [],
-        fraudStatus: 'clean',
-        payoutHistory: [],
-      }));
-
-      console.log('[WORKERS] Formatted workers:', formatted);
-      setWorkers(formatted);
-    } catch (err) {
-      console.error('[WORKERS] Error fetching workers:', err);
-      console.error('[WORKERS] Error details:', {
-        message: err.message,
-        status: err.response?.status,
-        statusText: err.response?.statusText,
-        data: err.response?.data,
-        url: err.config?.url
-      });
-      setWorkers([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchWorkers();
-  }, []);
-
-  // ✅ FILTERING
-  const filteredWorkers = useMemo(() => {
-    let result = workers;
-
-    if (searchQuery) {
-      result = result.filter(
-        (w) =>
-          w.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          w.phone.includes(searchQuery) ||
-          w.zone.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-    }
-
-    if (filterStatus !== 'all') {
-      result = result.filter((w) => w.status === filterStatus);
-    }
-
-    if (filterPlan !== 'all') {
-      result = result.filter((w) => normalizeWorkerPlan(w.plan) === filterPlan);
-    }
-
-    return result;
-  }, [workers, searchQuery, filterStatus, filterPlan]);
-
-  // ✅ RESET PAGE WHEN FILTER CHANGES
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery, filterStatus, filterPlan]);
-
-  // ✅ PAGINATION
-  const totalPages = Math.ceil(filteredWorkers.length / ITEMS_PER_PAGE);
-
-  const paginatedWorkers = filteredWorkers.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  );
-
-  const start = (currentPage - 1) * ITEMS_PER_PAGE + 1;
-  const end = Math.min(currentPage * ITEMS_PER_PAGE, filteredWorkers.length);
-
-  // ✅ LOADING (AFTER ALL HOOKS)
-  if (loading) {
-    return <div className="p-6">Loading workers...</div>;
-  }
-
+export default function Workers() {
+  const [params, setParams] = useSearchParams();
+  const [filters, setFilters] = useState({ q: '', city: '', plan: '', status: '', page: 1 });
+  const [text, setText] = useState('');
+  useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.q === text.trim() ? f : { ...f, q: text.trim(), page: 1 })), 300); return () => clearTimeout(t); }, [text]);
+  const query = new URLSearchParams({ page: filters.page, size: 20, ...Object.fromEntries(['q', 'city', 'plan', 'status'].filter((k) => filters[k]).map((k) => [k, filters[k]])) });
+  const list = useData(`/workers?${query}`); const moving = useLastPage(list.data, (page) => setFilters({ ...filters, page }));
+  const set = (key) => (e) => setFilters({ ...filters, [key]: e.target.value, page: 1 });
+  const everyone = useData('/workers?page=1&size=20', { every: 1e8 });
+  const [view, setView] = useView('workers', 'board');
+  const close = useCallback(() => setParams({}), [setParams]);
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Workers</h1>
-        <p className="text-gray-600 dark:text-gray-400 mt-1">Manage and monitor your delivery workforce</p>
-      </div>
-
-      {/* Controls */}
-      <div className="relative overflow-hidden rounded-2xl border border-gray-200/90 dark:border-gray-700/90 bg-white dark:bg-gigkavach-surface shadow-[0_1px_3px_rgba(0,0,0,0.06),0_8px_24px_-6px_rgba(15,27,45,0.08)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.2),0_12px_40px_-12px_rgba(0,0,0,0.45)]">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-gigkavach-orange/35 to-transparent" />
-        <div className="p-5 md:p-6 space-y-6">
-          <div className="flex flex-col lg:flex-row lg:items-end gap-5">
-            <div className="flex-1 space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                Search
-              </label>
-              <div className="relative">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
-                <input
-                  type="text"
-                  placeholder="Name, phone, or zone…"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50/80 dark:bg-gray-800/50 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-500 text-sm focus:outline-none focus:ring-2 focus:ring-gigkavach-orange/80 focus:border-transparent transition-shadow"
-                />
-              </div>
-            </div>
-
-            <div className="w-full lg:w-52 shrink-0 space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-gigkavach-orange" />
-                Status
-              </label>
-              <select
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50/80 dark:bg-gray-800/50 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-gigkavach-orange/80 focus:border-transparent cursor-pointer appearance-none bg-[length:1rem] bg-[right_0.75rem_center] bg-no-repeat pr-10 transition-shadow"
-                style={{
-                  backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%239ca3af'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`,
-                }}
-              >
-                <option value="all">All statuses</option>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-                <option value="expired">Expired</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                <Shield className="w-3.5 h-3.5 text-gigkavach-orange" />
-                Filter by plan
-              </p>
-              <span className="text-xs text-gray-500 dark:text-gray-500 tabular-nums">
-                {filteredWorkers.length === workers.length
-                  ? `${workers.length} workers`
-                  : `${filteredWorkers.length} of ${workers.length}`}
-              </span>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 p-1.5 rounded-2xl bg-gradient-to-br from-gray-100/90 to-gray-50/50 dark:from-gray-800/80 dark:to-gray-900/40 ring-1 ring-gray-200/80 dark:ring-gray-700/80">
-              {PLAN_OPTIONS.map(({ value, label, sub, idle, active, dot }) => {
-                const isOn = filterPlan === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setFilterPlan(value)}
-                    className={`group flex min-w-0 flex-1 sm:flex-initial items-center justify-center gap-2.5 rounded-xl px-4 py-2.5 text-left transition-all duration-200 ${
-                      isOn ? `${active} scale-[1.02]` : `bg-white/70 dark:bg-gray-800/40 ${idle} ring-1 ring-transparent`
-                    }`}
-                  >
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${dot} ${isOn ? 'ring-2 ring-white/40' : 'opacity-80 group-hover:opacity-100'}`}
-                      aria-hidden
-                    />
-                    <span className="flex min-w-0 flex-col leading-tight">
-                      <span className="text-sm font-semibold tracking-tight">{label}</span>
-                      <span
-                        className={`text-[10px] font-medium uppercase tracking-wide ${
-                          isOn ? 'text-white/85' : 'text-gray-400 dark:text-gray-500 group-hover:text-gray-500 dark:group-hover:text-gray-400'
-                        }`}
-                      >
-                        {sub}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+    <>
+      <PageTitle title="Workers" text="Everyone registered, with their cover and payouts. Open a card for the full story." figure={everyone.data && { shape: 'text', value: number(everyone.data.total), label: 'Workers registered' }} />
+      <Card>
+        <div className="flex flex-wrap gap-3 mb-4">
+          <div className="relative flex-1 min-w-[220px]"><Search className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" aria-hidden /><Input value={text} onChange={(e) => setText(e.target.value)} aria-label="Search workers" placeholder="Name, phone, area or pincode" className="pl-9" /></div>
+          <Select aria-label="City" value={filters.city} onChange={set('city')}><option value="">All cities</option>{['Bengaluru', 'Chennai', 'Delhi', 'Mumbai'].map((c) => <option key={c}>{c}</option>)}</Select>
+          <Select aria-label="Plan" value={filters.plan} onChange={set('plan')}><option value="">All plans</option>{Object.entries(PLANS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+          <Select aria-label="Status" value={filters.status} onChange={set('status')}><option value="">Any status</option><option value="active">Active</option><option value="held">On hold</option><option value="suspended">Suspended</option></Select>
+          <ViewSwitch value={view} onChange={setView} options={[['board', 'Board'], ['table', 'Table']]} />
         </div>
-      </div>
-
-      {/* Workers Table */}
-      <div className="bg-white dark:bg-gigkavach-surface rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
-                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
-                  Worker
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
-                  Zone
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
-                  Status
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
-                  Shield Policy
-                </th>
-                <th className="px-6 py-3 text-right text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedWorkers.map((worker) => (
-                <tr
-                  key={worker.id}
-                  className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-gigkavach-orange flex items-center justify-center text-white font-bold">
-                          {getInitials(worker.name?.split(' ')[0] || '',worker.name?.split(' ')[1] || '')}
-                      </div>
-                      <div>
-                        <p
-  onClick={() => handleRowClick(worker)} // new function for modal
-  className="font-medium text-orange-500 cursor-pointer hover:underline"
->
-  {worker.name}
-</p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">{formatPhoneNumber(worker.phone)}</p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-sm text-gray-600 dark:text-gray-300">{worker.zone}</td>
-                  <td className="px-6 py-4">
-                    <span
-                      className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${
-                        worker.status === 'active'
-                          ? 'bg-green-100 dark:bg-green-900 text-green-900 dark:text-green-100'
-                          : worker.status === 'inactive'
-                          ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-300'
-                          : worker.status === 'expired'
-                          ? 'bg-red-100 dark:bg-red-900 text-red-900 dark:text-red-100'
-                          : 'bg-yellow-100 dark:bg-yellow-900 text-yellow-900 dark:text-yellow-100'
-                      }`}
-                    >
-                      {worker.status
-  ? worker.status.charAt(0).toUpperCase() + worker.status.slice(1)
-  : 'Unknown'}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="text-sm font-medium text-gray-900 dark:text-white">
-                      <div className="flex items-center gap-2">
-                        <div
-                          className={`w-2 h-2 rounded-full ${
-                            worker.plan === 'pro'
-                              ? 'bg-amber-500'
-                              : worker.plan === 'plus'
-                              ? 'bg-purple-500'
-                              : 'bg-blue-500'
-                          }`}
-                        />
-                        {normalizeWorkerPlan(worker.plan)}
-                      </div>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{worker.coverage}% coverage</p>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <button
-                      onClick={() => handleRowClick(worker)}
-                      className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors text-gigkavach-orange hover:text-orange-700"
-                      title="View profile"
-                    >
-                      <Eye className="w-5 h-5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-<div className="flex items-center justify-between mt-4 px-4 pb-4">
-<p className="text-sm text-gray-600 dark:text-gray-400">
-  Showing {start}-{end} of {filteredWorkers.length}
-</p>
-
-  <div className="flex gap-2">
-    <button
-      onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-      disabled={currentPage === 1}
-      className="px-3 py-1 rounded-lg border text-sm disabled:opacity-50"
-    >
-      Prev
-    </button>
-
-    <button
-      onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-      disabled={currentPage === totalPages || totalPages === 0}
-      className="px-3 py-1 rounded-lg border text-sm disabled:opacity-50"
-    >
-      Next
-    </button>
-  </div>
-</div>
-        {/* Empty State */}
-        {workers.length === 0 && (
-          <div className="p-12 text-center">
-            <Search className="w-12 h-12 text-gray-400 dark:text-gray-600 mx-auto mb-3" />
-            <p className="text-gray-600 dark:text-gray-400 font-medium">No workers found</p>
-            <p className="text-sm text-gray-500 dark:text-gray-500 mt-1">Try adjusting your filters or search criteria</p>
-          </div>
-        )}
-      </div>
-
-      {/* Stats Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white dark:bg-gigkavach-surface rounded-lg border border-gray-200 dark:border-gray-700 p-6 shadow-sm">
-          <p className="text-gray-600 dark:text-gray-400 text-sm mb-2">Total Workers</p>
-          <p className="text-3xl font-bold text-gray-900 dark:text-white">{workers.length}</p>
-        </div>
-        <div className="bg-white dark:bg-gigkavach-surface rounded-lg border border-gray-200 dark:border-gray-700 p-6 shadow-sm">
-          <p className="text-gray-600 dark:text-gray-400 text-sm mb-2">Active</p>
-          <p className="text-3xl font-bold text-green-600 dark:text-green-400">{workers.filter((w) => w.status === 'active').length}</p>
-        </div>
-        <div className="bg-white dark:bg-gigkavach-surface rounded-lg border border-gray-200 dark:border-gray-700 p-6 shadow-sm">
-          <p className="text-gray-600 dark:text-gray-400 text-sm mb-2">Average Coverage</p>
-          <p className="text-3xl font-bold text-gigkavach-orange">
-            {workers.length === 0 ? '0%' : (workers.reduce((sum, w) => sum + w.coverage, 0) / workers.length).toFixed(0) + '%'}
-          </p>
-        </div>
-      </div>
-
-      {/* Worker Profile Drawer */}
-
-      <WorkerModal
-        workerId={selectedWorkerId}
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-      />
-    </div>
+        <Loaded from={list} empty="No workers match" isEmpty={(d) => !d.items.length && !moving}>{(d) => (
+          <>
+            {view === 'board' ? <People items={d.items} onOpen={(open) => setParams({ open })} /> : <Table head={['Worker', 'Area', 'Platform', 'Plan', 'Trust', 'Claims', 'Paid', 'Status']}>{d.items.map((w) => (
+              <tr key={w.id}><Cell><button type="button" onClick={() => setParams({ open: w.id })} className="flex items-center gap-3 text-left group"><span className="w-9 h-9 rounded-full bg-[#cdeee0] text-[#0c2540] text-xs font-bold flex items-center justify-center shrink-0">{initials(w.name)}</span><span><span className="block font-medium group-hover:underline">{w.name}</span><span className="block text-xs text-gray-500 dark:text-gray-400">{w.phone}</span></span></button></Cell>
+                <Cell>{w.area}, {w.city}</Cell><Cell>{titled(w.platform)}</Cell><Cell>{w.plan ? <span className={`tier-badge ${w.plan}`}>{PLANS[w.plan]}</span> : 'No cover'}</Cell><Cell>{Math.round(w.gig_score)}</Cell><Cell>{w.claims}</Cell><Cell>{rupees(w.total_paid)}</Cell><Cell><Badge kind={w.status === 'active' ? 'success' : 'warning'}>{statusName(w)}</Badge></Cell></tr>))}</Table>}
+            <Pager data={d} onPage={(page) => setFilters({ ...filters, page })} />
+          </>)}</Loaded>
+      </Card>
+      {params.get('open') && <WorkerDetail id={params.get('open')} onClose={close} onChanged={list.reload} />}
+    </>
   );
-};
+}

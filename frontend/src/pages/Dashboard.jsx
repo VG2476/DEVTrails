@@ -1,468 +1,66 @@
-import { useState, useEffect } from 'react';import { Users, Zap, IndianRupee, ShieldAlert, TrendingUp, TrendingDown, Clock, CheckCircle2, Clock3, AlertCircle, IndianRupeeIcon } from 'lucide-react';
-import { ResponsiveContainer, BarChart, Bar, Cell } from 'recharts';
-import { payoutAPI } from '../api/payouts';
-import { dciAPI } from '../api/dci';
-import { workerAPI } from '../api/workers';
-import { DCIChart } from '../components/dci/DCIChart';
+import { useEffect, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BoardList } from '../components/common/BoardList';
+import { Badge, Card, Cell, Facts, Loaded, PageTitle, Simulated } from '../components/common/ui';
+import { useOverview } from '../context/overview';
+import { useData } from '../hooks/useData';
+import { at, number, PAYOUT, rupeesExact, severity } from '../utils/format';
+import { CityNow } from './dashboard/CityNow';
+import { Flow } from './dashboard/Flow';
+import { Covered, Money, Paid, Ratio, Speed } from './dashboard/tiles';
 
+const Ok = ({ ok, children }) => <Badge kind={ok ? 'success' : 'danger'}>{children || (ok ? 'Working' : 'Down')}</Badge>;
 
+function Health() {
+  const health = useData('/health/detail', { every: 15000 });
+  return (
+    <Card title="System health" extra={<Link className="text-sm underline" to="/system">See more</Link>}><Loaded from={health}>{(h) => {
+      const count = (kind) => h.processes.filter((p) => p.kind === kind).length;
+      return <Facts rows={[
+        ['Main database', <Ok key="m" ok={h.mysql} />], ['Standby database', h.standby ? <Ok key="s" ok={h.standby.up}>{h.standby.up ? `${h.standby.seconds_behind} s behind` : 'Down'}</Ok> : 'Not set up'],
+        ['Redis', <Ok key="r" ok={h.redis}>{h.redis ? 'Working' : 'Down, using MySQL'}</Ok>], ['Models', <Ok key="mo" ok={Object.values(h.models).every(Boolean)}>{Object.values(h.models).every(Boolean) ? 'Loaded' : 'Using fixed rules'}</Ok>],
+        ['API, workers, schedulers', `${count('api')}, ${count('worker')}, ${count('scheduler')}`], ['Jobs waiting', number(h.queue.waiting)], ['Failed jobs', h.queue.failed ? <Link key="f" className="text-gigkavach-red underline" to="/settings">{h.queue.failed}</Link> : 0],
+        ['Areas last checked', at(h.last_check)], h.weather_down ? ['Areas with no weather data', h.weather_down] : null]} />;
+    }}</Loaded></Card>
+  );
+}
 
-
-// Recent Activity Feed
-/*const activityFeed = [
-  {
-    id: 1,
-    type: 'trigger',
-    description: 'DCI triggered in Koramangala · 48 workers notified',
-    timestamp: '2 min ago',
-    icon: Zap,
-  },
-  {
-    id: 2,
-    type: 'payout',
-    description: 'Payout of ₹420 sent to Rajesh Kumar',
-    timestamp: '5 min ago',
-    icon: IndianRupee,
-  },
-  {
-    id: 3,
-    type: 'fraud',
-    description: 'Fraud alert flagged · GPS vs IP mismatch in HSR Layout',
-    timestamp: '8 min ago',
-    icon: ShieldAlert,
-  },
-  {
-    id: 4,
-    type: 'trigger',
-    description: 'Whitefield zone entered MODERATE disruption',
-    timestamp: '18 min ago',
-    icon: Zap,
-  },
-];
-*/
-export const Dashboard = () => {
-  // Recent Payouts
-const defaultSpark = [40, 60, 30, 90, 70, 110, 80];
-const [recentPayouts, setRecentPayouts] = useState([]);
-  useEffect(() => {
-    const fetchPayouts = async () => {
-      try {
-        console.log('[PAYOUTS] Fetching...');
-        const res = await payoutAPI.getAll({ limit: 3 });
-        
-        console.log('[PAYOUTS] Response:', res);
-
-        // Handle both response formats
-        const payoutsData = res.payouts || res.data || [];
-        
-        const formatted = payoutsData.map((p) => ({
-          id: p.id,
-          initials: (p.worker_name || p.name || 'Unknown')
-            ?.split(" ")
-            .map((n) => n[0])
-            .join("")
-            .slice(0, 2)
-            .toUpperCase(),
-          name: p.worker_name || p.name || 'Unknown Worker',
-          tier: "Shield Pro",
-          amount: p.amount || p.final_amount || 0,
-          status: (p.status === "payout_sent" || p.status === "completed") ? "sent" : "processing",
-          timestamp: timeAgo(p.timestamp || p.created_at || new Date()),
-        }));
-
-        console.log('[PAYOUTS] Formatted:', formatted);
-        setRecentPayouts(formatted);
-      } catch (err) {
-        console.error('[PAYOUTS] Error:', err);
-      }
-    };
-
-    fetchPayouts();
-  }, []);
-
-const [activeZones, setActiveZones] = useState([]);
-const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const fetchZones = async () => {
-      try {
-        setLoading(true);
-        console.log('[DCI_ALERTS] Fetching...');
-        
-        const res = await dciAPI.getLatestAlerts(3);
-        
-        console.log('[DCI_ALERTS] Response:', res);
-        
-        const alertsData = res.alerts || res.data || [];
-        setActiveZones(alertsData);
-        
-        console.log('[DCI_ALERTS] Set zones:', alertsData);
-      } catch (err) {
-        console.error('[DCI_ALERTS] Error:', err);
-        setActiveZones([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchZones();
-  }, []);
-
-
-
-const timeAgo = (timestamp) => {
-  const now = new Date();
-  const past = new Date(timestamp);
-  const diff = Math.floor((now - past) / 1000);
-
-  if (diff < 60) return `${diff}s ago`;
-  if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} hr ago`;
-  return `${Math.floor(diff / 86400)} day ago`;
-};
-const [metrics, setMetrics] = useState({
-  activeWorkers: 1248,
-  dciTriggers: 34,
-  payouts: 245680,
-  fraudAlerts: 12,
-});
-const sparkline = {
-  activeWorkers: [42, 48, 45, 52, 58, 55, 62],
-  dciTriggers: [8, 12, 10, 18, 22, 19, 34], 
-  payouts: [145000, 168000, 152000, 198000, 220000, 198000, 245680],
-  fraudAlerts: [4, 6, 5, 8, 10, 11, 12],
-};
-
-const [todayPayout, setTodayPayout] = useState(0);
-const [loadingPayout, setLoadingPayout] = useState(true);
-const [todayDCI, setTodayDCI] = useState(0);
-const [activeWorkers, setActiveWorkers] = useState(0);
-  useEffect(() => {
-    const fetchDCI = async () => {
-      try {
-        const res = await dciAPI.getTodayTotal();
-        setTodayDCI(res.total_dci_today ?? 0);
-      } catch (err) {
-        console.error(err);
-        setTodayDCI(0);
-      }
-    };
-
-    fetchDCI();
-  }, []);
-
-  useEffect(() => {
-    const fetchWorkers = async () => {
-      try {
-        const res = await workerAPI.getActiveWeekCount();
-        setActiveWorkers(res.active_workers_week ?? 0);
-      } catch (err) {
-        console.error(err);
-        setActiveWorkers(0);
-      }
-    };
-
-    fetchWorkers();
-  }, []);
-
-
-const statCards = [
-  {
-    key: "workers",
-    label: "Active Workers This Week",
-    icon: Users,
-    color: "blue",
-    subtitle: "Enrolled in Shield Basic/Plus/Pro",
-  },
-  {
-    key: "dci",
-    label: "DCI Triggers Today",
-    icon: Zap,
-    color: "orange",
-    subtitle: "Disruption events detected",
-  },
-{
-  key: "payout",
-  label: "Today's Payout",
-  value: todayPayout,
-  icon: IndianRupeeIcon,
-  color: "green",
-  subtitle: "Total payouts processed today"
-},
-  {
-    key: "fraudAlerts",
-    label: "Fraud Alerts Active",
-    icon: ShieldAlert,
-    color: "red",
-    subtitle: "Pending review · 2 High Risk",
-  },
-];
-
-  useEffect(() => {
-    const fetchPayoutTotal = async () => {
-      try {
-        const res = await payoutAPI.getTodayTotal();
-        setTodayPayout(res.total_payout_today ?? 0);
-      } catch (err) {
-        console.error(err);
-        setTodayPayout(0);
-      }
-    };
-
-    fetchPayoutTotal();
-  }, []);
-
-  const getCardBgColor = (color) => {
-    const colors = {
-      blue: 'bg-blue-50 dark:bg-blue-950',
-      orange: 'bg-orange-50 dark:bg-orange-950',
-      green: 'bg-green-50 dark:bg-green-950',
-      red: 'bg-red-50 dark:bg-red-950',
-    };
-    return colors[color];
-  };
-
-  const getIconColor = (color) => {
-    const colors = {
-      blue: 'text-blue-600 dark:text-blue-400',
-      orange: 'text-orange-600 dark:text-orange-400',
-      green: 'text-green-600 dark:text-green-400',
-      red: 'text-red-600 dark:text-red-400',
-    };
-    return colors[color];
-  };
-
-  const getChangeColor = (change) => {
-    const isPositive = change >= 0;
-    return isPositive ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400';
-  };
-
-  const getDCIColor = (dci) => {
-    if (dci >= 85) return 'bg-red-100 dark:bg-red-900 text-red-900 dark:text-red-100';
-    if (dci >= 65) return 'bg-orange-100 dark:bg-orange-900 text-orange-900 dark:text-orange-100';
-    if (dci >= 45) return 'bg-amber-100 dark:bg-amber-900 text-amber-900 dark:text-amber-100';
-    return 'bg-green-100 dark:bg-green-900 text-green-900 dark:text-green-100';
-  };
-
-  const getDCIZoneColor = (dci) => {
-    if (dci >= 85) return 'border-l-4 border-l-red-600';
-    if (dci >= 65) return 'border-l-4 border-l-orange-500';
-    if (dci >= 45) return 'border-l-4 border-l-amber-500';
-    return 'border-l-4 border-l-green-600';
-  };
-
-  const getActivityColor = (type) => {
-    const colors = {
-      trigger: 'border-l-orange-500 bg-orange-50/30 dark:bg-orange-950/30',
-      payout: 'border-l-green-500 bg-green-50/30 dark:bg-green-950/30',
-      fraud: 'border-l-red-500 bg-red-50/30 dark:bg-red-950/30',
-    };
-    return colors[type];
-  };
-
-  const getActivityIconColor = (type) => {
-    const colors = {
-      trigger: '#FF6B35',
-      payout: '#22C55E',
-      fraud: '#EF4444',
-    };
-    return colors[type];
-  };
-
-return (
-  <div className="space-y-6">
-
-    {/* STAT CARDS */}
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-      {statCards.map((card, idx) => {
-        const Icon = card.icon;
-
-      const data = sparkline[card.key] || defaultSpark;
-const liveMetrics = {
-  payout: todayPayout,
-  dci: todayDCI,
-  workers: activeWorkers,
-};
-
-const value = liveMetrics[card.key] ?? metrics[card.key] ?? 0;
-
-        const isPositive =
-          data.length > 1
-            ? data[data.length - 1] >= data[0]
-            : true;
-
- return (
-  <div key={idx} className={`${getCardBgColor(card.color)} rounded-lg p-5 border border-gray-200 dark:border-gray-700 shadow-sm`}>
-    {/* Header */}
-    <div className="flex items-start justify-between mb-4">
-      <Icon className={`w-6 h-6 ${getIconColor(card.color)}`} />
-      <span className={`text-xs font-bold flex items-center gap-1 ${isPositive ? "text-green-500" : "text-red-500"}`}>
-        {isPositive ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-      </span>
-    </div>
-
-    {/* Value */}
-    <p className="text-3xl font-black text-gray-900 dark:text-white mb-1 font-mono">
-      {typeof value === "number" && value > 1000 ? value.toLocaleString() : value}
-    </p>
-
-    {/* Label */}
-    <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-3">{card.label}</p>
-
-    {/* Sparkline */}
-    <div className="h-10 mb-2">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data.map(v => ({ value: v }))}>
-          <Bar dataKey="value" radius={[2, 2, 0, 0]}>
-            {data.map((_, i) => (
-              <Cell
-                key={i}
-                fill={
-                  card.color === "blue" ? "#3B82F6"
-                  : card.color === "orange" ? "#FF6B35"
-                  : card.color === "green" ? "#22C55E"
-                  : "#EF4444"
-                }
-                opacity={i === data.length - 1 ? 1 : 0.5}
-              />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-
-    {/* Subtitle */}
-    <p className="text-xs text-gray-600 dark:text-gray-400">{card.subtitle}</p>
-  </div>
-);
-      })}
-    </div>
-
-    {/* ===== MAIN CONTENT: DCI Monitor (60%) + Right Sidebar (40%) ===== */}
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-    {/* DCI LIVE MONITOR — left 2 cols */}
-<div className="lg:col-span-2 bg-white dark:bg-gigkavach-surface rounded-lg border border-gray-200 dark:border-gray-700 p-6 shadow-sm">
-  <DCIChart pincode="560095" showLiveBadge={true} height={260} />
-</div>
-
-      {/* RIGHT SIDEBAR — 1 col, both cards stacked */}
-      <div className="flex flex-col gap-6">
-
-        {/* ACTIVE ZONE ALERTS */}
-        <div className="bg-white dark:bg-gigkavach-surface rounded-lg border border-gray-200 dark:border-gray-700 p-5 shadow-sm">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-            Active Zone Alerts
-          </h3>
-          <div className="space-y-3">
-            {activeZones.map((zone) => {
-              const severity = zone.status;
-              return (
-                <div
-                  key={zone.id}
-                  className={`p-3 rounded-lg ${
-                    severity === "catastrophic"
-                      ? "bg-red-50 border border-red-200 dark:bg-red-950/20"
-                      : severity === "severe"
-                      ? "bg-orange-50 border border-orange-200 dark:bg-orange-950/20"
-                      : "bg-yellow-50 border border-yellow-200 dark:bg-yellow-950/20"
-                  }`}
-                >
-                  <div className="flex items-start justify-between mb-2">
-                    <p className="font-semibold text-gray-900 dark:text-white text-sm">
-                      {zone.neighborhood}
-                    </p>
-                    <span
-                      className={`text-sm font-bold px-2 py-1 rounded text-white ${
-                        severity === "catastrophic" ? "bg-red-600"
-                        : severity === "severe" ? "bg-orange-500"
-                        : "bg-yellow-500"
-                      }`}
-                    >
-                      {zone.dci}
-                    </span>
-                  </div>
-                  <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">{zone.trigger}</p>
-                  
-                  {/* Explanation Factor */}
-                  {zone.disruption_types && zone.disruption_types.length > 0 && (
-                    <div className="flex items-center gap-1.5 mb-3">
-                      <div className="w-1.5 h-1.5 rounded-full bg-gigkavach-orange animate-pulse" />
-                      <span className="text-[10px] font-bold text-gigkavach-orange uppercase tracking-wider">
-                        Main Driver: {zone.disruption_types[0]}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full ${
-                        severity === "catastrophic" ? "bg-red-600"
-                        : severity === "severe" ? "bg-orange-500"
-                        : "bg-yellow-400"
-                      }`}
-                      style={{ width: `${Math.min((zone.dci / 100) * 100, 100)}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+export default function Dashboard() {
+  const main = useOverview(); const { reload } = main; const [again] = useState(Boolean(main.data));
+  useEffect(() => { if (again) reload(); }, [again, reload]); // the menu may have loaded these a while ago
+  const zones = useData('/zones', { on: ['dci'] });
+  const payouts = useData('/payouts?page=1&size=20', { on: ['payouts'] });
+  return (
+    <>
+      <PageTitle title="Dashboard" text="Rain, claims and payouts as they happen. Every number is read from the database." figure={main.data && { shape: 'text', value: number(main.data.active_workers), label: 'Workers covered now' }} />
+      <Loaded from={main}>{(d) => {
+        const month = d.last_28_days;
+        const todo = [[d.in_review, 'claims to review', '/fraud'], [d.open_appeals, 'open appeals', '/fraud?tab=appeals'], [d.on_hold, 'payouts on hold', '/payouts?status=on_hold']].filter(([n]) => n);
+        return (
+          <>
+            {(month.loss_ratio_high || todo.length > 0) && <section className="attention" aria-label="Needs attention">
+              {month.loss_ratio_high && <p role="alert" className="notice"><AlertTriangle className="w-5 h-5 shrink-0" aria-hidden />Payouts were {month.loss_ratio}% of premiums over 28 days, above the {month.loss_ratio_alert}% limit.</p>}
+              {todo.map(([n, text, to]) => <Link key={to} to={to} className="notice hover:underline"><b>{number(n)}</b> {text}</Link>)}
+            </section>}
+            <div className="bento">
+              <CityNow zones={zones} open={d.open_events} /><Paid d={d} /><Ratio month={month} />
+              <Flow d={d} zones={zones.data} />
+              <Covered /><Speed seconds={month.average_seconds} /><Money trend={d.trend} />
+            </div>
+          </>);
+      }}</Loaded>
+      <div className="grid lg:grid-cols-3 gap-6">
+        <Card title="Latest payouts" className="lg:col-span-2">
+          <Loaded from={payouts} empty="No payouts yet" isEmpty={(d) => !d.items.length}>{(d) => <BoardList up extra={<Link to="/payouts" className="text-sm text-emerald-700 dark:text-emerald-400 hover:underline">See all</Link>} name="latest" label="Latest payouts" items={d.items.slice(0, 8)} head={['Worker', 'Area', 'Amount', 'Status', 'Time']}
+            card={(p) => ({ title: p.worker, sub: p.area, tags: <><Badge kind={PAYOUT[p.status][1]}>{PAYOUT[p.status][0]}</Badge><Simulated when={p.is_simulated} /></>, foot: at(p.paid_at || p.created_at), value: rupeesExact(p.amount), tone: p.status === 'paid' ? 'good' : 'warn', to: `/payouts?open=${p.id}` })} row={(p) => (
+            <tr key={p.id}><Cell>{p.worker}</Cell><Cell>{p.area}</Cell><Cell>{rupeesExact(p.amount)}</Cell><Cell><div className="flex gap-1"><Badge kind={PAYOUT[p.status][1]}>{PAYOUT[p.status][0]}</Badge><Simulated when={p.is_simulated} /></div></Cell><Cell className="whitespace-nowrap">{at(p.paid_at || p.created_at)}</Cell></tr>)} />}</Loaded>
+        </Card>
+        <div className="space-y-6">
+          <Card title="Highest scores now"><Loaded from={zones} empty="No areas set up">{(list) => <ul className="space-y-2 text-sm">{list.slice(0, 5).map((z) => <li key={z.pincode}><Link to={`/heatmap?area=${z.pincode}`} className="flex justify-between gap-2 hover:underline"><span>{z.area}, {z.city}</span><Badge kind={severity(z.score)[2]}>{z.score ?? '–'} {severity(z.score)[0]}</Badge></Link></li>)}</ul>}</Loaded></Card>
+          <Health />
         </div>
-        {/* ↑ END ACTIVE ZONE ALERTS */}
-
-        {/* PAYOUT PIPELINE */}
-        <div className="bg-white dark:bg-gigkavach-surface rounded-lg border border-gray-200 dark:border-gray-700 p-5 shadow-sm">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-            Payout Pipeline
-          </h3>
-          <div className="space-y-3">
-            {recentPayouts.map((payout) => (
-              <div
-                key={payout.id}
-                className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-lg"
-              >
-                <div className="w-8 h-8 rounded-full bg-gigkavach-orange flex items-center justify-center text-white font-bold text-xs">
-                  {payout.initials}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
-                    {payout.name}
-                  </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">{payout.tier}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-bold text-green-600 dark:text-green-400">
-                    ₹{payout.amount}
-                  </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center justify-end gap-1">
-                    {payout.status === "sent" ? (
-                      <>
-                        <CheckCircle2 className="w-3 h-3 text-green-600" />
-                        Sent
-                      </>
-                    ) : (
-                      <>
-                        <Clock3 className="w-3 h-3 text-amber-600" />
-                        Paid
-                      </>
-                    )}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 text-center">
-            Timestamp varies
-          </p>
-        </div>
-        {/* ↑ END PAYOUT PIPELINE */}
-
       </div>
-      {/* ↑ END RIGHT SIDEBAR */}
-
-    </div>
-    {/* ↑ END MAIN GRID */}
-  </div>
-);
+    </>
+  );
 }

@@ -1,0 +1,5 @@
+# Added on the public server: opens the web ports and lets Caddy get an HTTPS certificate by itself.
+services:
+  web:
+    ports:
+      - "443:443"

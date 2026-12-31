@@ -1,0 +1,32 @@
+# Serves the website and shares API requests between the two API processes.
+{$SITE_ADDRESS::80} {
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	handle /api/* {
+		request_body {
+			max_size 100KB
+		}
+		reverse_proxy api-1:8000 api-2:8000 {
+			lb_policy least_conn
+			lb_try_duration 5s
+			fail_duration 10s
+			health_uri /api/v1/alive
+			health_interval 5s
+			health_timeout 3s
+			flush_interval -1
+		}
+	}
+	handle {
+		root * /srv
+		encode zstd gzip
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

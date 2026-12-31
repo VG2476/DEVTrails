@@ -1,0 +1,46 @@
+# Used by test-system.sh, on top of docker-compose.yml: the whole system with its own data, where every outside service is a stand-in.
+# The names below always lead to the stand-in's fixed address, so nothing here can ever reach the real Telegram, bank or weather services.
+x-apart: &apart
+  environment:
+    CHAT_CHANNEL: telegram
+    TELEGRAM_BOT_TOKEN: "1:system-test"
+    LIVE_SIGNALS: "true"
+    TOMORROW_IO_API_KEY: system-test
+    AQICN_API_TOKEN: system-test
+    PUBLIC_WEB_URL: "https://gigkavach.test"
+    PAYMENT_GATEWAY: ${SYSTEM_BANK:-mock}
+    RAZORPAY_KEY_ID: rzp_test_system
+    RAZORPAY_KEY_SECRET: system-test
+    RAZORPAY_ACCOUNT_NUMBER: "1"
+    SSL_CERT_FILE: /outside/ca.pem
+  volumes: ["${SYSTEM_DIR:?run scripts/test-system.sh}/cert:/outside:ro", "${SYSTEM_DIR}/clock.py:/app/utils/clock.py:ro"]
+  dns: ["172.31.99.250"]  # it answers that no outside name exists
+  extra_hosts:
+    - "api.telegram.org:172.31.99.250"
+    - "api.tomorrow.io:172.31.99.250"
+    - "api.open-meteo.com:172.31.99.250"
+    - "air-quality-api.open-meteo.com:172.31.99.250"
+    - "api.waqi.info:172.31.99.250"
+    - "www.thehindu.com:172.31.99.250"
+    - "sachet.ndma.gov.in:172.31.99.250"
+    - "api.razorpay.com:172.31.99.250"
+services:
+  outside:
+    image: gigkavach-app
+    user: root
+    command: ["python", "/outside.py"]
+    volumes: ["./scripts/system/outside.py:/outside.py:ro", "${SYSTEM_DIR}/cert:/outside:ro"]
+    ports: ["127.0.0.1:8099:8099"]
+    networks: { default: { ipv4_address: 172.31.99.250 } }
+  api-1: *apart
+  api-2: *apart
+  worker-1: *apart
+  worker-2: *apart
+  scheduler-1: *apart
+  scheduler-2: *apart
+  prepare: *apart
+  backup:
+    volumes: ["${SYSTEM_DIR}/backups:/backups"]
+networks:
+  default:
+    ipam: { config: [{ subnet: 172.31.99.0/24 }] }

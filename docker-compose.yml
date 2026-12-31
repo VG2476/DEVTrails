@@ -1,0 +1,170 @@
+# The whole of GigKavach. Start it with scripts/setup.sh (or scripts/setup.ps1 on Windows).
+# Ports 3307 and 6380 avoid clashing with a MySQL or Redis already on your machine.
+name: gigkavach
+
+x-app: &app
+  image: ${APP_IMAGE:-gigkavach-app}
+  restart: unless-stopped
+  env_file: .env
+  environment: &app-env
+    MYSQL_REPLICA_HOST: mysql-standby
+    # The app never needs these two, so it isn't given them.
+    MYSQL_ROOT_PASSWORD: ""
+    REPLICATION_PASSWORD: ""
+  depends_on:
+    prepare:
+      condition: service_completed_successfully
+  logging: &logs
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # ---- Website and front door ----
+  web:
+    image: ${WEB_IMAGE:-gigkavach-web}
+    build: frontend
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      api-1: { condition: service_healthy }
+    logging: *logs
+
+  # ---- One codebase, three kinds of process, two copies of each ----
+  api-1: &api
+    <<: *app
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/alive', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+  api-2:
+    <<: *api
+
+  worker-1: &worker
+    <<: *app
+    command: ["python", "run_worker.py"]
+    stop_grace_period: 20s
+  worker-2:
+    <<: *worker
+
+  scheduler-1: &scheduler
+    <<: *app
+    command: ["python", "run_scheduler.py"]
+  scheduler-2:
+    <<: *scheduler
+
+  # Creates or updates the tables, then adds demo data if there is none.
+  prepare:
+    <<: *app
+    build: { context: backend, target: prod }
+    restart: "no"
+    command: ["sh", "-c", "python -m db.migrate && python -m db.seed"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  # ---- Data ----
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --server-id=1
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --log-bin-trust-function-creators=1
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run scripts/setup.sh}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-gigkavach}
+      MYSQL_USER: ${MYSQL_USER:-gigkavach}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run scripts/setup.sh}
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      # TCP on purpose: the temporary server used during first setup has no TCP port.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u$$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # A live, read-only copy. Pages are served from it when the main database is down.
+  mysql-standby:
+    image: mysql:8.4
+    restart: unless-stopped
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--default-time-zone=+00:00", "--server-id=2",
+              "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-bin-trust-function-creators=1", "--innodb-buffer-pool-size=64M", "--performance-schema=OFF"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - standby_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysql -h127.0.0.1 -uroot -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    logging: *logs
+
+  # Connects the standby to the main database the first time, then stops.
+  standby-setup:
+    image: mysql:8.4
+    restart: on-failure:5
+    environment:
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?run scripts/setup.sh}
+    volumes:
+      - ./scripts/standby-setup.sh:/standby-setup.sh:ro
+    entrypoint: ["bash", "/standby-setup.sh"]
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+      mysql-standby: { condition: service_healthy }
+
+  # Saves a copy every hour and keeps the newest 24. Restore with scripts/restore.sh.
+  backup:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-gigkavach}
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    entrypoint: ["bash", "/backup.sh"]
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+    logging: *logs
+
+  redis:
+    image: redis:8
+    restart: unless-stopped
+    # noeviction: job queues live here, so Redis must refuse writes rather than drop jobs.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/setup.sh}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mysql_data:
+  redis_data:
+  standby_data:
+  caddy_data:
